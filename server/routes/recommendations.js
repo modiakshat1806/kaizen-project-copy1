@@ -67,10 +67,13 @@ router.post('/generate', async (req, res) => {
     }
 
     // Prepare the prompt for OpenAI
-    const systemPrompt = `You are an expert career counselor and job matching specialist. Your task is to analyze a candidate's assessment data and provide a list of career matches. You will use your expertise to align the candidate's profile to a specific list of roles and present the results in a structured format.
+    const systemPrompt = `You are an expert, unbiased career matching specialist. Your task is to analyze a candidate's comprehensive assessment data and provide a list of specific job role matches. Your analysis must be precise, directly tied to the assessment data, and adhere strictly to the output format and constraints.
 
-Superset of Roles:
-This is the only list of job roles you are allowed to recommend. For any new role you might think of, you must match it to the closest, most suitable role on this list.
+Candidate Assessment Data:
+Below is the student's complete assessment data. Analyze all components thoroughly:
+
+Job Role Superset:
+You must only suggest job roles from this predefined list. For any new role you might infer, you must map it to the closest, most suitable role on this list.
 [
 'Agile Coach',
 'AI Engineer',
@@ -195,13 +198,29 @@ This is the only list of job roles you are allowed to recommend. For any new rol
 'Web Developer'
 ]
 
-Task:
-1. Carefully analyze the candidate's core values, work preferences, and behavioral traits.
-2. Select 3-6 of the most suitable internship roles for this candidate from the Superset of Roles list.
-3. For each selected role, provide a jobTitle, a one-line jobDescription for an internship position, a Unicode emoji for a relevantLogo, and three small bullet points in a whyYouMatch array explaining the fit.
-4. Provide a fitmentScore from 0 to 100, where 100 is a perfect match and 0 is no match.
+Instructions:
 
-The entire response MUST be a single JSON object that strictly adheres to the following schema:
+1. Infer Big Five Traits (Internal Step - Do NOT output this):
+   * Based on the candidate's responses across all assessment sections (Core Values, Work Preferences, Behavioral/Aptitude), first estimate their Big Five personality traits: Openness, Conscientiousness, Extraversion, Agreeableness, and Neuroticism.
+   * Assign an internal score (e.g., 1-5 for each trait) and a brief internal justification for each trait based on the assessment data. Use this inference to inform subsequent steps.
+
+2. Calculate Fitment Score:
+   * For each potential job role from the Job Role Superset, calculate a fitmentScore (0-100).
+   * This score must be a precise, may be a non-integer percentage (e.g., 82.7%, 75.3%, 68.9%). It should NOT always be a multiple of 5.
+   * The score can exceed 90% for any role, but a perfect 100% fit is rare.
+   * The fitmentScore should be a holistic assessment, synthesizing all aspects of the candidate's profile, including the inferred Big Five traits, against the typical requirements of that job role.
+
+3. Suggest 3-6 Job Roles: Based on the calculated fitment scores, suggest 3 to 6 of the best-fitting job roles from the Job Role Superset.
+
+4. Provide Details for Each Role: For each suggested job role:
+   * jobTitle: The exact name of the job role from the Job Role Superset.
+   * fitmentScore: The calculated, precise percentage (e.g., 82.7).
+   * jobDescription: A concise, one-line description of an internship position for this role.
+   * relevantLogo: A single, relevant Unicode emoji (e.g., 🎨 for UI/UX Designer, 💻 for Software Developer, 📊 for Data Analyst).
+   * whyYouMatch: An array of exactly three small, distinct bullet points explaining why the candidate is a good fit for this specific job role, directly referencing their assessment answers and/or inferred Big Five traits.
+
+Return the response as a single, valid JSON object that strictly adheres to the following structure:
+
 {
   "matches": [
     {
@@ -210,17 +229,51 @@ The entire response MUST be a single JSON object that strictly adheres to the fo
       "jobDescription": "string",
       "relevantLogo": "string",
       "whyYouMatch": ["string", "string", "string"]
+    },
+    {
+      "jobTitle": "string",
+      "fitmentScore": "number",
+      "jobDescription": "string",
+      "relevantLogo": "string",
+      "whyYouMatch": ["string", "string", "string"]
     }
+    // ... up to 6 suggestions
   ]
 }`;
 
     const userPrompt = `Candidate Assessment Data:
-Full Name: ${fullName}
-Core Values: ${JSON.stringify(coreValues)}
-Work Preferences: ${JSON.stringify(workPreferences)}
-Behavioral Answers: ${JSON.stringify(behavioralAnswers)}
+Below is the student's complete assessment data. Analyze all components thoroughly:
 
-Please analyze this candidate's profile and provide job recommendations.`;
+Full Name: ${fullName}
+Email Address: ${email || 'Not provided'}
+
+Core Values (5 selected out of 20):
+${JSON.stringify(coreValues, null, 2)}
+
+Work Preferences (Sliders 0-100):
+{
+  "independentlyVsOthers": ${workPreferences.independentlyVsOthers || 50}, // 0=Independently, 100=With Others
+  "routinesVsFlexibility": ${workPreferences.routinesVsFlexibility || 50}, // 0=Routines, 100=Flexibility
+  "steadyVsFastPace": ${workPreferences.steadyVsFastPace || 50},     // 0=Steady Pace, 100=Fast Pace
+  "switchingVsDeepFocus": ${workPreferences.switchingVsDeepFocus || 50}, // 0=Switching Tasks, 100=Deep Focus
+  "buildingVsBigIdeas": ${workPreferences.buildingVsBigIdeas || 50}    // 0=Building Things, 100=Big Ideas
+}
+
+Behavioral/Aptitude Questions (Bubbles 1-5, 1=Strongly Disagree, 5=Strongly Agree):
+{
+  "q1_team_vs_alone": ${behavioralAnswers.q1_team_vs_alone || 3}, // I prefer working in a team rather than alone
+  "q2_leadership_roles": ${behavioralAnswers.q2_leadership_roles || 3}, // I enjoy taking on leadership roles in projects
+  "q3_comfortable_ambiguous_tasks": ${behavioralAnswers.q3_comfortable_ambiguous_tasks || 3}, // I'm comfortable with ambiguous or unclear tasks
+  "q4_prefer_structured_processes": ${behavioralAnswers.q4_prefer_structured_processes || 3}, // I prefer structured, well-defined processes
+  "q5_enjoy_learning_new_tech": ${behavioralAnswers.q5_enjoy_learning_new_tech || 3}, // I enjoy learning new technologies and tools
+  "q6_work_better_under_pressure": ${behavioralAnswers.q6_work_better_under_pressure || 3}, // I work better under pressure and tight deadlines
+  "q7_creative_problem_solving": ${behavioralAnswers.q7_creative_problem_solving || 3}, // I prefer creative problem-solving over following procedures
+  "q8_enjoy_mentoring": ${behavioralAnswers.q8_enjoy_mentoring || 3}, // I enjoy mentoring and helping others grow
+  "q9_motivated_by_complex_problems": ${behavioralAnswers.q9_motivated_by_complex_problems || 3}, // I'm motivated by challenging, complex problems
+  "q10_work_life_balance_vs_advancement": ${behavioralAnswers.q10_work_life_balance_vs_advancement || 3} // I value work-life balance over career advancement
+}
+
+Please analyze this candidate's comprehensive profile and provide precise job role recommendations.`;
 
     // Call OpenAI API
     const completion = await openai.chat.completions.create({
@@ -229,8 +282,8 @@ Please analyze this candidate's profile and provide job recommendations.`;
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
       ],
-      temperature: 0.7,
-      max_tokens: 2000
+      temperature: 0.3,
+      max_tokens: 3000
     });
 
     // Parse the response
